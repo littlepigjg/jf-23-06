@@ -21,17 +21,17 @@ export const TICK_MINUTES = 1;
 export const MAX_OFFLINE_TICKS = 60 * 24 * 3;
 
 const planetTypeMultiplier: Record<PlanetType, Record<string, number>> = {
-  home: { food: 1.3, luxury: 1.5, weapons: 1.2, medicine: 1.1, ore: 0.9, crystal: 0.95 },
-  resource: { ore: 0.6, crystal: 0.7, food: 1.4, luxury: 1.6, medicine: 1.3, weapons: 1.3 },
-  industrial: { ore: 1.5, crystal: 1.3, weapons: 0.7, food: 1.2, luxury: 1.2, medicine: 1.0 },
-  trade: { ore: 1.0, crystal: 1.0, weapons: 1.0, food: 1.0, luxury: 0.85, medicine: 0.9 },
+  home: { food: 1.3, luxury: 1.5, weapons: 1.2, medicine: 1.1, ore: 0.9, crystal: 0.95, smuggled_weapons: 1.4, rare_minerals: 1.3, narcotics: 1.5, stolen_tech: 1.6 },
+  resource: { ore: 0.6, crystal: 0.7, food: 1.4, luxury: 1.6, medicine: 1.3, weapons: 1.3, smuggled_weapons: 1.2, rare_minerals: 0.8, narcotics: 1.4, stolen_tech: 1.5 },
+  industrial: { ore: 1.5, crystal: 1.3, weapons: 0.7, food: 1.2, luxury: 1.2, medicine: 1.0, smuggled_weapons: 0.9, rare_minerals: 1.1, narcotics: 0.85, stolen_tech: 1.3 },
+  trade: { ore: 1.0, crystal: 1.0, weapons: 1.0, food: 1.0, luxury: 0.85, medicine: 0.9, smuggled_weapons: 0.95, rare_minerals: 1.05, narcotics: 1.1, stolen_tech: 0.9 },
 };
 
 const planetTypeNaturalSD: Record<PlanetType, Record<string, number>> = {
-  home: { food: 0.4, luxury: 0.5, weapons: 0.2, medicine: 0.15, ore: -0.15, crystal: -0.1 },
-  resource: { ore: -0.55, crystal: -0.5, food: 0.35, luxury: 0.5, medicine: 0.3, weapons: 0.3 },
-  industrial: { ore: 0.5, crystal: 0.4, weapons: -0.5, food: 0.2, luxury: 0.2, medicine: 0.05 },
-  trade: { ore: 0, crystal: 0, weapons: 0, food: 0, luxury: -0.3, medicine: -0.2 },
+  home: { food: 0.4, luxury: 0.5, weapons: 0.2, medicine: 0.15, ore: -0.15, crystal: -0.1, smuggled_weapons: 0.3, rare_minerals: 0.25, narcotics: 0.35, stolen_tech: 0.4 },
+  resource: { ore: -0.55, crystal: -0.5, food: 0.35, luxury: 0.5, medicine: 0.3, weapons: 0.3, smuggled_weapons: 0.2, rare_minerals: -0.3, narcotics: 0.25, stolen_tech: 0.35 },
+  industrial: { ore: 0.5, crystal: 0.4, weapons: -0.5, food: 0.2, luxury: 0.2, medicine: 0.05, smuggled_weapons: -0.2, rare_minerals: 0.1, narcotics: -0.25, stolen_tech: 0.2 },
+  trade: { ore: 0, crystal: 0, weapons: 0, food: 0, luxury: -0.3, medicine: -0.2, smuggled_weapons: -0.1, rare_minerals: 0.05, narcotics: -0.15, stolen_tech: -0.2 },
 };
 
 const clamp = (v: number, min: number, max: number) =>
@@ -179,6 +179,22 @@ export const getTicksForOffline = (
   const minutes = Math.max(0, (now - lastTickAt) / 1000 / 60);
   const ticks = Math.floor(minutes / TICK_MINUTES);
   return Math.min(MAX_OFFLINE_TICKS, ticks);
+};
+
+export const BLACK_MARKET_PRICE_MULTIPLIER = 1.3;
+
+export const computeBlackMarketPrice = (
+  goodId: string,
+  planetId: string
+): number => {
+  const good = GOODS.find((g) => g.id === goodId);
+  const planet = PLANETS.find((p) => p.id === planetId);
+  if (!good || !planet) return 0;
+
+  const typeMult = planetTypeMultiplier[planet.type]?.[goodId] ?? 1;
+  const raw = good.basePrice * typeMult * BLACK_MARKET_PRICE_MULTIPLIER;
+
+  return Math.max(1, Math.round(raw));
 };
 
 export const formatPrice = (price: number): string => {

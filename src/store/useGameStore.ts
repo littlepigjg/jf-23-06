@@ -11,9 +11,10 @@ import {
   getDamageAtLevel,
 } from '../data/upgrades';
 import { MarketService } from '../services/marketService';
-import { getGood } from '../data/goods';
+import { GOODS, getGood } from '../data/goods';
 import { getRandomEvent } from '../data/events';
 import { localStorageAdapter, buildSavePayload } from '../hooks/usePersistence';
+import { computeBlackMarketPrice } from '../utils/priceEngine';
 
 export interface GameStore extends GameState {
   hasSave: () => boolean;
@@ -56,6 +57,14 @@ export interface GameStore extends GameState {
     goodId?: string,
     planetId?: string
   ) => void;
+
+  updateReputation: (delta: number) => void;
+  checkBlackMarketUnlock: () => boolean;
+  setBlackMarketView: (visible: boolean) => void;
+  buyBlackMarketGood: (goodId: string, quantity: number) => boolean;
+  sellBlackMarketGood: (goodId: string, quantity: number) => boolean;
+  getBlackMarketPrice: (goodId: string) => number;
+  hasContraband: () => boolean;
 }
 
 const initFromMarket = () => {
@@ -73,6 +82,7 @@ const createInitialState = (): GameState => {
 
   return {
     credits: 1000,
+    reputation: 0,
     currentPlanetId: PLANETS[0].id,
     ship: {
       shieldLevel: 1,
@@ -97,6 +107,8 @@ const createInitialState = (): GameState => {
     battleState: null,
     eventState: null,
     currentView: 'starmap',
+    blackMarketUnlocked: false,
+    blackMarketView: false,
   };
 };
 
@@ -539,6 +551,109 @@ export const useGameStore = create<GameStore>((set, get) => ({
       questsCompleted: state.statistics.questsCompleted + 1,
     };
     set({ credits: newCredits, quests: newQuests, statistics: stats });
+    get().saveGame();
+    return true;
+  },
+
+  updateReputation: (delta) => {
+    const state = get();
+    const newReputation = Math.max(-100, Math.min(100, state.reputation + delta));
+    set({ reputation: newReputation });
+    get().saveGame();
+  },
+
+  hasContraband: () => {
+    const state = get();
+    return state.cargo.some((item) => {
+      const good = getGood(item.goodId);
+      return good?.contraband && item.quantity > 0;
+    });
+  },
+
+  checkBlackMarketUnlock: () => {
+    const state = get();
+    const unlocked = state.reputation < -50 || get().hasContraband();
+    if (unlocked !== state.blackMarketUnlocked) {
+      set({ blackMarketUnlocked: unlocked });
+    }
+    return unlocked;
+  },
+
+  setBlackMarketView: (visible) => {
+    set({ blackMarketView: visible });
+  },
+
+  getBlackMarketPrice: (goodId) => {
+    const state = get();
+    return computeBlackMarketPrice(goodId, state.currentPlanetId);
+  },
+
+  buyBlackMarketGood: (goodId, quantity) => {
+    const state = get();
+    const good = getGood(goodId);
+    if (!good?.contraband || quantity <= 0) return false;
+
+    const price = computeBlackMarketPrice(goodId, state.currentPlanetId);
+    const totalCost = price * quantity;
+    if (totalCost > state.credits) return false;
+
+    const used = state.cargo.reduce((s, c) => s + c.quantity, 0);
+    if (used + quantity > state.ship.cargoCapacity) return false;
+
+    const newCredits = state.credits - totalCost;
+    let newCargo = [...state.cargo];
+    const existing = newCargo.find((c) => c.goodId === goodId);
+    if (existing) {
+      const newQty = existing.quantity + quantity;
+      const newAvg = (existing.avgCost * existing.quantity + price * quantity) / newQty;
+      newCargo = newCargo.map((c) =>
+        c.goodId === goodId ? { ...c, quantity: newQty, avgCost: Math.round(newAvg) } : c
+      );
+    } else {
+      newCargo.push({ goodId, quantity, avgCost: price });
+    }
+
+    const reputationHit = -Math.ceil(quantity * 0.5);
+    const newReputation = Math.max(-100, state.reputation + reputationHit);
+
+    set({ credits: newCredits, cargo: newCargo, reputation: newReputation });
+    get().checkBlackMarketUnlock();
+    get().saveGame();
+    return true;
+  },
+
+  sellBlackMarketGood: (goodId, quantity) => {
+    const state = get();
+    const good = getGood(goodId);
+    if (!good?.contraband || quantity <= 0) return false;
+
+    const price = computeBlackMarketPrice(goodId, state.currentPlanetId);
+    const cargoItem = state.cargo.find((c) => c.goodId === goodId);
+    if (!cargoItem || quantity > cargoItem.quantity) return false;
+
+    const totalRevenue = price * quantity;
+    const newCredits = state.credits + totalRevenue;
+    let newCargo: CargoItem[];
+    if (cargoItem.quantity === quantity) {
+      newCargo = state.cargo.filter((c) => c.goodId !== goodId);
+    } else {
+      newCargo = state.cargo.map((c) =>
+        c.goodId === goodId ? { ...c, quantity: c.quantity - quantity } : c
+      );
+    }
+
+    const stats = { ...state.statistics, tradesCompleted: state.statistics.tradesCompleted + 1 };
+    const reputationHit = -Math.ceil(quantity * 0.3);
+    const newReputation = Math.max(-100, state.reputation + reputationHit);
+
+    set({
+      credits: newCredits,
+      cargo: newCargo,
+      statistics: stats,
+      reputation: newReputation,
+    });
+
+    get().checkBlackMarketUnlock();
     get().saveGame();
     return true;
   },

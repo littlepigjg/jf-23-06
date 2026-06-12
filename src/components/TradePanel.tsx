@@ -4,23 +4,36 @@ import { GOODS } from '../data/goods';
 import { getPlanet } from '../data/planets';
 import { describeTrend, describeSD } from '../utils/priceEngine';
 import { cn } from '../lib/utils';
+import { BLACK_MARKET_PRICE_MULTIPLIER } from '../utils/priceEngine';
 
 export default function TradePanel() {
   const {
     credits,
+    reputation,
     currentPlanetId,
     planetPrices,
     cargo,
     ship,
     marketState,
+    blackMarketUnlocked,
+    blackMarketView,
     buyGood,
     sellGood,
     getCargoUsed,
+    checkBlackMarketUnlock,
+    setBlackMarketView,
+    buyBlackMarketGood,
+    sellBlackMarketGood,
+    getBlackMarketPrice,
   } = useGameStore();
 
   const [quantities, setQuantities] = React.useState<Record<string, number>>(
     () => Object.fromEntries(GOODS.map((g) => [g.id, 1]))
   );
+
+  React.useEffect(() => {
+    checkBlackMarketUnlock();
+  }, [reputation, cargo, checkBlackMarketUnlock]);
 
   const planet = getPlanet(currentPlanetId);
   const currentPrices = planetPrices[currentPlanetId] || {};
@@ -28,12 +41,15 @@ export default function TradePanel() {
   const cargoCapacity = ship.cargoCapacity;
   const cargoPercent = (cargoUsed / cargoCapacity) * 100;
 
+  const normalGoods = GOODS.filter((g) => !g.contraband);
+  const blackMarketGoods = GOODS.filter((g) => g.contraband);
+
   const setQuantity = (goodId: string, value: number) => {
     setQuantities((prev) => ({ ...prev, [goodId]: Math.max(1, value) }));
   };
 
   const getMaxBuy = (goodId: string) => {
-    const price = currentPrices[goodId];
+    const price = blackMarketView ? getBlackMarketPrice(goodId) : currentPrices[goodId];
     if (!price) return 0;
     const byCredits = Math.floor(credits / price);
     const byCargo = cargoCapacity - cargoUsed;
@@ -47,16 +63,28 @@ export default function TradePanel() {
 
   const handleBuy = (goodId: string) => {
     const qty = quantities[goodId] || 1;
-    buyGood(goodId, qty);
+    if (blackMarketView) {
+      buyBlackMarketGood(goodId, qty);
+    } else {
+      buyGood(goodId, qty);
+    }
   };
 
   const handleSell = (goodId: string) => {
     const qty = quantities[goodId] || 1;
-    sellGood(goodId, qty);
+    if (blackMarketView) {
+      sellBlackMarketGood(goodId, qty);
+    } else {
+      sellGood(goodId, qty);
+    }
   };
 
   const handleQuickSell = (goodId: string) => {
-    sellGood(goodId, 1);
+    if (blackMarketView) {
+      sellBlackMarketGood(goodId, 1);
+    } else {
+      sellGood(goodId, 1);
+    }
   };
 
   const getPriceColor = (current: number, base: number) => {
@@ -69,6 +97,22 @@ export default function TradePanel() {
     if (current > base) return '↑';
     if (current < base) return '↓';
     return '→';
+  };
+
+  const displayGoods = blackMarketView ? blackMarketGoods : normalGoods;
+  const getDisplayPrice = (goodId: string) => {
+    if (blackMarketView) {
+      return getBlackMarketPrice(goodId);
+    }
+    return currentPrices[goodId] || 0;
+  };
+
+  const getReputationLabel = () => {
+    if (reputation >= 50) return { label: '声望卓著', color: 'text-emerald-400' };
+    if (reputation >= 20) return { label: '声誉良好', color: 'text-cyan-400' };
+    if (reputation >= -20) return { label: '默默无闻', color: 'text-slate-400' };
+    if (reputation >= -50) return { label: '名声不佳', color: 'text-amber-400' };
+    return { label: '臭名昭著', color: 'text-rose-400' };
   };
 
   const circumference = 2 * Math.PI * 42;
@@ -84,41 +128,104 @@ export default function TradePanel() {
     return describeSD(sdValue);
   };
 
+  const reputationLabel = getReputationLabel();
+
   return (
     <div className="flex h-full w-full gap-6 p-6">
       <div className="flex-1">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-2xl font-bold text-white">星际贸易市场</h2>
+          <div className="flex items-center gap-4">
+            <h2 className="text-2xl font-bold text-white">
+              {blackMarketView ? '黑市交易' : '星际贸易市场'}
+            </h2>
+            <div className={cn('rounded-lg px-3 py-1 text-sm', reputationLabel.color, 'bg-white/5')}>
+              声望: {reputation} ({reputationLabel.label})
+            </div>
+          </div>
           <div className="rounded-lg bg-yellow-500/10 px-4 py-2 text-yellow-400">
             <span className="text-sm opacity-80">信用点</span>
             <span className="ml-2 text-xl font-bold">₵{credits.toLocaleString()}</span>
           </div>
         </div>
 
+        <div className="mb-4 flex gap-2">
+          <button
+            onClick={() => setBlackMarketView(false)}
+            className={cn(
+              'rounded-lg px-4 py-2 font-semibold transition',
+              !blackMarketView
+                ? 'bg-blue-600 text-white'
+                : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
+            )}
+          >
+            正规市场
+          </button>
+          {blackMarketUnlocked && (
+            <button
+              onClick={() => setBlackMarketView(true)}
+              className={cn(
+                'rounded-lg px-4 py-2 font-semibold transition',
+                blackMarketView
+                  ? 'bg-purple-600 text-white'
+                  : 'bg-slate-700 text-slate-300 hover:bg-slate-600'
+              )}
+            >
+              黑市商店
+            </button>
+          )}
+          {!blackMarketUnlocked && (
+            <div className="flex items-center gap-2 rounded-lg bg-slate-700/50 px-4 py-2 text-sm text-slate-500">
+              <span>🔒</span>
+              <span>黑市 (声望低于-50或持有违禁品解锁)</span>
+            </div>
+          )}
+        </div>
+
+        {blackMarketView && (
+          <div className="mb-4 rounded-lg border border-purple-500/30 bg-purple-500/10 p-3 text-sm text-purple-300">
+            ⚠️ 黑市商品价格高于正规市场 {Math.round((BLACK_MARKET_PRICE_MULTIPLIER - 1) * 100)}%，
+            价格稳定不受供需影响。交易违禁品可能影响你的声望。
+          </div>
+        )}
+
         <div className="grid grid-cols-3 gap-4">
-          {GOODS.map((good) => {
-            const price = currentPrices[good.id] || good.basePrice;
+          {displayGoods.map((good) => {
+            const price = getDisplayPrice(good.id);
             const qty = quantities[good.id] || 1;
             const maxBuy = getMaxBuy(good.id);
             const maxSell = getMaxSell(good.id);
-            const colorClass = getPriceColor(price, good.basePrice);
-            const arrow = getPriceArrow(price, good.basePrice);
+            const colorClass = blackMarketView
+              ? 'text-purple-400'
+              : getPriceColor(price, good.basePrice);
+            const arrow = blackMarketView ? '⚡' : getPriceArrow(price, good.basePrice);
             const owned = cargo.find((c) => c.goodId === good.id)?.quantity || 0;
             const canBuy = maxBuy >= qty;
             const canSell = maxSell >= qty;
-            const trendInfo = getTrendInfo(good.id);
-            const sdInfo = getSDInfo(good.id);
+            const trendInfo = !blackMarketView ? getTrendInfo(good.id) : null;
+            const sdInfo = !blackMarketView ? getSDInfo(good.id) : null;
 
             return (
               <div
                 key={good.id}
-                className="rounded-xl border border-slate-700/50 bg-slate-800/60 p-4 backdrop-blur-sm"
+                className={cn(
+                  'rounded-xl border p-4 backdrop-blur-sm',
+                  blackMarketView
+                    ? 'border-purple-700/50 bg-purple-900/30'
+                    : 'border-slate-700/50 bg-slate-800/60'
+                )}
               >
                 <div className="mb-3 flex items-start justify-between">
                   <div className="flex items-center gap-3">
                     <div className="text-3xl">{good.icon}</div>
                     <div>
-                      <div className="font-semibold text-white">{good.name}</div>
+                      <div className="font-semibold text-white">
+                        {good.name}
+                        {good.contraband && (
+                          <span className="ml-2 rounded bg-rose-500/20 px-1.5 py-0.5 text-xs text-rose-400">
+                            违禁品
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-slate-400">持有: {owned}</div>
                     </div>
                   </div>
@@ -133,14 +240,21 @@ export default function TradePanel() {
                   </div>
                 </div>
 
-                <div className="mb-3 flex items-center gap-2 text-xs">
-                  <span className={cn('rounded px-1.5 py-0.5', trendInfo.color, 'bg-white/5')}>
-                    {trendInfo.label}
-                  </span>
-                  <span className={cn('rounded px-1.5 py-0.5', sdInfo.color, 'bg-white/5')}>
-                    {sdInfo.label}
-                  </span>
-                </div>
+                {!blackMarketView && trendInfo && sdInfo && (
+                  <div className="mb-3 flex items-center gap-2 text-xs">
+                    <span className={cn('rounded px-1.5 py-0.5', trendInfo.color, 'bg-white/5')}>
+                      {trendInfo.label}
+                    </span>
+                    <span className={cn('rounded px-1.5 py-0.5', sdInfo.color, 'bg-white/5')}>
+                      {sdInfo.label}
+                    </span>
+                  </div>
+                )}
+                {blackMarketView && (
+                  <div className="mb-3 text-xs text-purple-400/70">
+                      价格稳定 · 不受市场影响
+                    </div>
+                )}
 
                 <div className="mb-3 flex items-center gap-2">
                   <button
@@ -179,7 +293,9 @@ export default function TradePanel() {
                     className={cn(
                       'flex-1 rounded-lg py-2 font-semibold text-white transition',
                       canBuy
-                        ? 'bg-emerald-600 hover:bg-emerald-500'
+                        ? blackMarketView
+                          ? 'bg-purple-600 hover:bg-purple-500'
+                          : 'bg-emerald-600 hover:bg-emerald-500'
                         : 'cursor-not-allowed bg-slate-700 opacity-50'
                     )}
                   >
@@ -191,7 +307,9 @@ export default function TradePanel() {
                     className={cn(
                       'flex-1 rounded-lg py-2 font-semibold text-white transition',
                       canSell
-                        ? 'bg-rose-600 hover:bg-rose-500'
+                        ? blackMarketView
+                          ? 'bg-fuchsia-600 hover:bg-fuchsia-500'
+                          : 'bg-rose-600 hover:bg-rose-500'
                         : 'cursor-not-allowed bg-slate-700 opacity-50'
                     )}
                   >

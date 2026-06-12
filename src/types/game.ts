@@ -19,6 +19,7 @@ export interface Good {
   basePrice: number;
   volatility: number;
   preferredPlanetType: PlanetType;
+  contraband?: boolean;
 }
 
 export interface UpgradeLevel {
@@ -144,6 +145,7 @@ export interface Statistics {
 
 export interface GameState {
   credits: number;
+  reputation: number;
   currentPlanetId: string;
   ship: ShipState;
   cargo: CargoItem[];
@@ -155,4 +157,6 @@ export interface GameState {
   battleState: BattleState | null;
   eventState: GameEvent | null;
   currentView: 'starmap' | 'trade' | 'upgrade' | 'quests';
+  blackMarketUnlocked: boolean;
+  blackMarketView: boolean;
 }

@@ -49,6 +49,42 @@ export const GOODS: Good[] = [
     volatility: 0.55,
     preferredPlanetType: 'home',
   },
+  {
+    id: 'smuggled_weapons',
+    name: '走私武器',
+    icon: '🔫',
+    basePrice: 650,
+    volatility: 0.2,
+    preferredPlanetType: 'trade',
+    contraband: true,
+  },
+  {
+    id: 'rare_minerals',
+    name: '稀有矿物',
+    icon: '✨',
+    basePrice: 800,
+    volatility: 0.15,
+    preferredPlanetType: 'resource',
+    contraband: true,
+  },
+  {
+    id: 'narcotics',
+    name: '违禁药剂',
+    icon: '🧪',
+    basePrice: 450,
+    volatility: 0.25,
+    preferredPlanetType: 'industrial',
+    contraband: true,
+  },
+  {
+    id: 'stolen_tech',
+    name: '失窃科技',
+    icon: '📡',
+    basePrice: 1200,
+    volatility: 0.18,
+    preferredPlanetType: 'home',
+    contraband: true,
+  },
 ];
 
 export const getGood = (id: string): Good | undefined => {
